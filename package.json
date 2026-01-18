@@ -1,0 +1,25 @@
+{
+  "name": "lucky-draw-3d",
+  "version": "1.0.0",
+  "description": "年会抽奖系统 - 3D卡片抽奖，支持手势识别和鼠标操作",
+  "main": "index.html",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "serve": "vite preview --port 8000"
+  },
+  "keywords": [
+    "lottery",
+    "3d",
+    "three.js",
+    "mediapipe",
+    "hand-gesture"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "vite": "^5.0.0"
+  },
+  "dependencies": {}
+}
