@@ -2,9 +2,12 @@ import { defineConfig } from 'vite';
 
 // GitHub Pages 部署需要设置 base path
 // 本地开发使用根路径，生产构建使用仓库名作为 base path
-const base = process.env.GITHUB_REPOSITORY 
-  ? `/${process.env.GITHUB_REPOSITORY.split('/')[1]}/`
-  : process.env.NODE_ENV === 'production' ? '/lucky-draw-3d/' : '/';
+// 可以通过 VITE_BASE_PATH 环境变量覆盖默认值
+const base = process.env.VITE_BASE_PATH 
+  ? process.env.VITE_BASE_PATH
+  : process.env.GITHUB_REPOSITORY 
+    ? `/${process.env.GITHUB_REPOSITORY.split('/')[1]}/`
+    : process.env.NODE_ENV === 'production' ? '/lucky-draw-3d/' : '/';
 
 export default defineConfig({
   base,

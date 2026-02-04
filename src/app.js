@@ -85,9 +85,10 @@ function resetState() {
             // 重新渲染
             renderPrizeList();
             
-            // 默认选择第一个奖项
-            if (STATE.prizes.length > 0) {
-                selectPrize(STATE.prizes[0].id);
+            // 默认选择奖项（按分组逻辑：第一部分从下往上，第二部分从上往下）
+            const defaultPrize = getDefaultPrize();
+            if (defaultPrize) {
+                selectPrize(defaultPrize.id);
             }
             
             // 如果已经启动，重置所有卡片为空
@@ -154,7 +155,7 @@ function initConfig() {
     // 渲染奖项列表
     renderPrizeList();
     
-    // 恢复或默认选择第一个奖项
+    // 恢复或默认选择奖项
     if (savedPrizeId) {
         const savedPrize = STATE.prizes.find(p => p.id === savedPrizeId);
         if (savedPrize) {
@@ -162,28 +163,67 @@ function initConfig() {
             if (drawn < savedPrize.count) {
                 selectPrize(savedPrizeId);
             } else {
-                // 如果保存的奖项已抽完，选择第一个有剩余名额的
-                const nextPrize = STATE.prizes.find(p => {
-                    const pDrawn = STATE.drawnList.filter(d => d.prizeId === p.id).length;
-                    return pDrawn < p.count;
-                });
+                // 如果保存的奖项已抽完，选择下一个有剩余名额的奖项（按分组顺序）
+                const nextPrize = getNextAvailablePrize();
                 if (nextPrize) {
                     selectPrize(nextPrize.id);
                 } else if (STATE.prizes.length > 0) {
-                    selectPrize(STATE.prizes[0].id);
+                    // 如果所有奖项都抽完，选择默认奖项
+                    selectPrize(getDefaultPrize().id);
                 }
             }
         } else if (STATE.prizes.length > 0) {
-            selectPrize(STATE.prizes[0].id);
+            selectPrize(getDefaultPrize().id);
         }
     } else if (STATE.prizes.length > 0) {
-        selectPrize(STATE.prizes[0].id);
+        // 默认选择：第一部分从下往上（最后一个），第二部分从上往下（第一个）
+        selectPrize(getDefaultPrize().id);
     }
+    
+    // 检查摄像头是否可用
+    const isLocalhost = window.location.hostname === 'localhost' || 
+                       window.location.hostname === '127.0.0.1' ||
+                       window.location.hostname === '[::1]';
+    const isHTTPS = window.location.protocol === 'https:';
+    const cameraAvailable = navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (isHTTPS || isLocalhost);
     
     // 显示启动按钮
     document.getElementById('loading-msg').style.display = 'none';
-    document.getElementById('btn-camera').style.display = 'block';
-    document.getElementById('btn-mouse').style.display = 'block';
+    
+    // 根据摄像头可用性显示按钮
+    const btnCamera = document.getElementById('btn-camera');
+    const btnMouse = document.getElementById('btn-mouse');
+    const cameraTip = document.querySelector('#start-screen > div:last-child');
+    const btnSwitch = document.getElementById('btn-switch');
+    
+    if (cameraAvailable) {
+        btnCamera.style.display = 'block';
+        if (cameraTip) {
+            cameraTip.textContent = '注：摄像头模式需允许浏览器权限';
+            cameraTip.style.color = '#666';
+        }
+        // 显示切换按钮
+        if (btnSwitch) {
+            btnSwitch.style.display = 'block';
+        }
+    } else {
+        // 摄像头不可用，隐藏按钮并显示提示
+        btnCamera.style.display = 'none';
+        if (cameraTip) {
+            if (!isHTTPS && !isLocalhost) {
+                cameraTip.innerHTML = '⚠️ 摄像头模式需要 HTTPS 或 localhost<br/>当前使用 HTTP，建议使用鼠标模式';
+            } else {
+                cameraTip.textContent = '⚠️ 摄像头功能不可用，请使用鼠标模式';
+            }
+            cameraTip.style.color = '#ff6b6b';
+        }
+        // 隐藏切换按钮（因为只能使用鼠标模式）
+        if (btnSwitch) {
+            btnSwitch.style.display = 'none';
+        }
+    }
+    
+    btnMouse.style.display = 'block';
 }
 
 // 渲染奖项列表
@@ -253,6 +293,102 @@ function selectPrize(prizeId) {
 function updateParticipantPool() {
     const drawnIds = STATE.drawnList.map(d => d.id);
     STATE.participants = PARTICIPANTS.filter(p => !drawnIds.includes(p.id));
+}
+
+// 获取默认奖项：第一部分从下往上（最后一个），第二部分从上往下（第一个）
+function getDefaultPrize() {
+    if (!STATE.prizes || STATE.prizes.length === 0) {
+        return null;
+    }
+    
+    // 确保所有奖项都有 group 字段（默认值为 1）
+    STATE.prizes.forEach(p => {
+        if (!p.group) {
+            p.group = 1;
+        }
+    });
+    
+    // 第一部分（group: 1）：从下往上，返回最后一个
+    const group1Prizes = STATE.prizes.filter(p => (p.group || 1) === 1);
+    if (group1Prizes.length > 0) {
+        // 返回第一部分最后一个奖项
+        return group1Prizes[group1Prizes.length - 1];
+    }
+    
+    // 第二部分（group: 2）：从上往下，返回第一个
+    const group2Prizes = STATE.prizes.filter(p => (p.group || 2) === 2);
+    if (group2Prizes.length > 0) {
+        return group2Prizes[0];
+    }
+    
+    // 如果没有分组，返回第一个奖项
+    return STATE.prizes[0] || null;
+}
+
+// 获取下一个有剩余名额的奖项（按分组顺序）
+function getNextAvailablePrize() {
+    if (!STATE.currentPrize || !STATE.prizes || STATE.prizes.length === 0) {
+        return getDefaultPrize();
+    }
+    
+    // 确保所有奖项都有 group 字段（默认值为 1）
+    STATE.prizes.forEach(p => {
+        if (!p.group) {
+            p.group = 1;
+        }
+    });
+    
+    const currentPrize = STATE.currentPrize;
+    const currentGroup = currentPrize.group || 1;
+    const currentIndex = STATE.prizes.findIndex(p => p.id === currentPrize.id);
+    
+    if (currentIndex === -1) {
+        return getDefaultPrize();
+    }
+    
+    // 获取当前分组的所有奖项（保持原始顺序）
+    const groupPrizes = STATE.prizes.filter(p => (p.group || 1) === currentGroup);
+    const groupIndices = groupPrizes.map(p => STATE.prizes.findIndex(prize => prize.id === p.id));
+    
+    // 在当前分组内查找下一个有剩余名额的奖项
+    if (currentGroup === 1) {
+        // 第一部分：从下往上（从后往前）
+        // 从当前奖项的前一个开始，向前查找
+        const currentGroupIndex = groupIndices.indexOf(currentIndex);
+        for (let i = currentGroupIndex - 1; i >= 0; i--) {
+            const prize = groupPrizes[i];
+            const drawn = STATE.drawnList.filter(d => d.prizeId === prize.id).length;
+            if (drawn < prize.count) {
+                return prize;
+            }
+        }
+    } else {
+        // 第二部分：从上往下（从前往后）
+        // 从当前奖项的后一个开始，向后查找
+        const currentGroupIndex = groupIndices.indexOf(currentIndex);
+        for (let i = currentGroupIndex + 1; i < groupPrizes.length; i++) {
+            const prize = groupPrizes[i];
+            const drawn = STATE.drawnList.filter(d => d.prizeId === prize.id).length;
+            if (drawn < prize.count) {
+                return prize;
+            }
+        }
+    }
+    
+    // 如果当前分组已抽完，切换到下一个分组
+    if (currentGroup === 1) {
+        // 第一部分抽完，切换到第二部分（从上往下）
+        const group2Prizes = STATE.prizes.filter(p => (p.group || 2) === 2);
+        for (const prize of group2Prizes) {
+            const drawn = STATE.drawnList.filter(d => d.prizeId === prize.id).length;
+            if (drawn < prize.count) {
+                return prize;
+            }
+        }
+    }
+    
+    // 所有奖项都已抽完
+    return null;
 }
 
 // 1. 初始化 3D 场景
@@ -381,10 +517,49 @@ async function startSystem(mode) {
     updateStatusText("BROWSING");
 
     if (mode === 'CAMERA') {
+        // 检查是否支持摄像头访问
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            const isLocalhost = window.location.hostname === 'localhost' || 
+                               window.location.hostname === '127.0.0.1' ||
+                               window.location.hostname === '[::1]';
+            const isHTTPS = window.location.protocol === 'https:';
+            
+            let errorMsg = "摄像头功能不可用。\n\n";
+            if (!isHTTPS && !isLocalhost) {
+                errorMsg += "原因：浏览器安全策略要求使用 HTTPS 或 localhost 才能访问摄像头。\n\n";
+                errorMsg += "解决方案：\n";
+                errorMsg += "1. 使用 HTTPS 协议部署（推荐）\n";
+                errorMsg += "2. 使用 localhost 访问（开发环境）\n";
+                errorMsg += "3. 使用鼠标模式（当前可用）";
+            } else {
+                errorMsg += "可能的原因：\n";
+                errorMsg += "1. 浏览器不支持摄像头 API\n";
+                errorMsg += "2. 摄像头权限被拒绝\n";
+                errorMsg += "3. 没有可用的摄像头设备";
+            }
+            
+            alert(errorMsg);
+            STATE.mode = 'MOUSE';
+            return;
+        }
+        
         try {
             await setupCamera();
         } catch (e) {
-            alert("摄像头启动失败，自动切换到鼠标模式。\n(可能是浏览器拦截了权限)");
+            let errorMsg = "摄像头启动失败，自动切换到鼠标模式。\n\n";
+            if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+                errorMsg += "原因：摄像头权限被拒绝。\n";
+                errorMsg += "解决：请在浏览器设置中允许摄像头权限。";
+            } else if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
+                errorMsg += "原因：未找到可用的摄像头设备。\n";
+                errorMsg += "解决：请检查摄像头是否已连接。";
+            } else if (e.message && e.message.includes('mediaDevices')) {
+                errorMsg += "原因：浏览器不支持摄像头 API 或需要 HTTPS。\n";
+                errorMsg += "解决：请使用 HTTPS 协议或 localhost 访问。";
+            } else {
+                errorMsg += "错误信息：" + (e.message || '未知错误');
+            }
+            alert(errorMsg);
             STATE.mode = 'MOUSE';
         }
     }
@@ -728,11 +903,8 @@ function triggerReveal() {
     // 检查当前奖项是否还有剩余名额
     const drawn = STATE.drawnList.filter(d => d.prizeId === STATE.currentPrize.id).length;
     if (drawn >= STATE.currentPrize.count) {
-        // 当前奖项已抽完，自动切换到下一个有剩余名额的奖项
-        const nextPrize = STATE.prizes.find(p => {
-            const pDrawn = STATE.drawnList.filter(d => d.prizeId === p.id).length;
-            return pDrawn < p.count;
-        });
+        // 当前奖项已抽完，自动切换到下一个有剩余名额的奖项（按分组顺序）
+        const nextPrize = getNextAvailablePrize();
         if (nextPrize) {
             selectPrize(nextPrize.id);
             // 确保状态回到BROWSING，让用户可以继续操作
@@ -852,12 +1024,9 @@ function triggerDissolve() {
             return; 
         }
         
-        // 如果当前奖项已抽完，自动选择下一个有剩余名额的奖项
+        // 如果当前奖项已抽完，自动选择下一个有剩余名额的奖项（按分组顺序）
         if (drawn >= STATE.currentPrize.count) {
-            const nextPrize = STATE.prizes.find(p => {
-                const pDrawn = STATE.drawnList.filter(d => d.prizeId === p.id).length;
-                return pDrawn < p.count;
-            });
+            const nextPrize = getNextAvailablePrize();
             if (nextPrize) {
                 selectPrize(nextPrize.id);
             } else {
@@ -1284,6 +1453,12 @@ function updateCardName(mesh, person) {
     mesh.userData.isEmpty = false;
 }
 
+function getSecureRandomIndex(max) {
+    const array = new Uint32Array(1);
+    window.crypto.getRandomValues(array);
+    return array[0] % max;
+}
+
 // 随机选择一个参与者并更新到选中的卡片
 function assignRandomParticipant() {
     if (STATE.participants.length === 0) {
@@ -1291,7 +1466,7 @@ function assignRandomParticipant() {
     }
     
     // 随机选择一个参与者
-    const randomIndex = Math.floor(Math.random() * STATE.participants.length);
+    const randomIndex = getSecureRandomIndex(STATE.participants.length);
     const selectedPerson = STATE.participants[randomIndex];
     
     // 更新选中卡片的名字
@@ -1465,10 +1640,12 @@ class AshEffect {
 }
 
 // 切换输入源
-document.getElementById('btn-switch').addEventListener('click', async (e) => {
-    // 阻止事件冒泡，避免触发其他鼠标事件
-    e.stopPropagation();
-    e.preventDefault();
+const btnSwitch = document.getElementById('btn-switch');
+if (btnSwitch) {
+    btnSwitch.addEventListener('click', async (e) => {
+        // 阻止事件冒泡，避免触发其他鼠标事件
+        e.stopPropagation();
+        e.preventDefault();
     
     const oldMode = STATE.mode;
     STATE.mode = STATE.mode === 'CAMERA' ? 'MOUSE' : 'CAMERA';
@@ -1527,6 +1704,31 @@ document.getElementById('btn-switch').addEventListener('click', async (e) => {
     }
     // 如果从鼠标模式切换到摄像头模式
     else if (oldMode === 'MOUSE' && STATE.mode === 'CAMERA') {
+        // 检查摄像头是否可用
+        const isLocalhost = window.location.hostname === 'localhost' || 
+                           window.location.hostname === '127.0.0.1' ||
+                           window.location.hostname === '[::1]';
+        const isHTTPS = window.location.protocol === 'https:';
+        
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            let errorMsg = "摄像头功能不可用，已切换回鼠标模式。\n\n";
+            if (!isHTTPS && !isLocalhost) {
+                errorMsg += "原因：浏览器安全策略要求使用 HTTPS 或 localhost 才能访问摄像头。\n\n";
+                errorMsg += "解决方案：\n";
+                errorMsg += "1. 使用 HTTPS 协议部署（推荐）\n";
+                errorMsg += "2. 使用 localhost 访问（开发环境）\n";
+                errorMsg += "3. 继续使用鼠标模式";
+            } else {
+                errorMsg += "可能的原因：\n";
+                errorMsg += "1. 浏览器不支持摄像头 API\n";
+                errorMsg += "2. 摄像头权限被拒绝\n";
+                errorMsg += "3. 没有可用的摄像头设备";
+            }
+            alert(errorMsg);
+            STATE.mode = 'MOUSE';
+            return;
+        }
+        
         // 清除之前的延迟隐藏定时器
         if (STATE.cursorTimeout) {
             clearTimeout(STATE.cursorTimeout);
@@ -1553,7 +1755,20 @@ document.getElementById('btn-switch').addEventListener('click', async (e) => {
                 console.log('摄像头启动成功，手势检测已激活');
             }).catch((err) => {
                 console.error('摄像头启动失败:', err);
-                alert('摄像头启动失败: ' + (err.message || '未知错误'));
+                let errorMsg = "摄像头启动失败，已切换回鼠标模式。\n\n";
+                if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                    errorMsg += "原因：摄像头权限被拒绝。\n";
+                    errorMsg += "解决：请在浏览器设置中允许摄像头权限。";
+                } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+                    errorMsg += "原因：未找到可用的摄像头设备。\n";
+                    errorMsg += "解决：请检查摄像头是否已连接。";
+                } else if (err.message && err.message.includes('mediaDevices')) {
+                    errorMsg += "原因：浏览器不支持摄像头 API 或需要 HTTPS。\n";
+                    errorMsg += "解决：请使用 HTTPS 协议或 localhost 访问。";
+                } else {
+                    errorMsg += "错误信息：" + (err.message || '未知错误');
+                }
+                alert(errorMsg);
                 STATE.mode = 'MOUSE';
             });
         } else {
@@ -1569,7 +1784,13 @@ document.getElementById('btn-switch').addEventListener('click', async (e) => {
                     // 如果设置回调失败，重新初始化
                     setupCamera().catch((err) => {
                         console.error('重新初始化摄像头失败:', err);
-                        alert('摄像头初始化失败');
+                        let errorMsg = "摄像头初始化失败，已切换回鼠标模式。\n\n";
+                        if (err.message) {
+                            errorMsg += "错误信息：" + err.message;
+                        } else {
+                            errorMsg += "未知错误";
+                        }
+                        alert(errorMsg);
                         STATE.mode = 'MOUSE';
                     });
                 }
@@ -1578,13 +1799,19 @@ document.getElementById('btn-switch').addEventListener('click', async (e) => {
                 console.log('hands 对象不存在，重新初始化摄像头...');
                 setupCamera().catch((err) => {
                     console.error('重新初始化摄像头失败:', err);
-                    alert('摄像头初始化失败');
+                    let errorMsg = "摄像头初始化失败，已切换回鼠标模式。\n\n";
+                    if (err.message) {
+                        errorMsg += "错误信息：" + err.message;
+                    } else {
+                        errorMsg += "未知错误";
+                    }
+                    alert(errorMsg);
                     STATE.mode = 'MOUSE';
                 });
             }
         }
-    }
-});
+    }}
+)}
 
 // 将函数挂载到 window 对象，以便 HTML 中的 onclick 可以访问
 // 必须在函数定义之后挂载

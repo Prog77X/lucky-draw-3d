@@ -4,36 +4,49 @@
  */
 
 // 奖项配置
+// group: 1 = 第一部分（从下往上抽），2 = 第二部分（从上往下抽）
 export const PRIZES_CONFIG = [
     {
         id: 'prize-1',
         name: '特等奖',
         count: 1,  // 抽取数量
-        color: '#ff0088'  // 奖项颜色（可选）
+        color: '#ff0088',  // 奖项颜色（可选）
+        group: 1 
     },
     {
         id: 'prize-2',
         name: '一等奖',
         count: 3,
-        color: '#ff8800'
+        color: '#ff8800',
+        group: 1
     },
     {
         id: 'prize-3',
         name: '二等奖',
         count: 5,
-        color: '#00ff88'
+        color: '#00ff88',
+        group: 1
     },
     {
         id: 'prize-4',
         name: '三等奖',
         count: 10,
-        color: '#0088ff'
+        color: '#0088ff',
+        group: 1
     },
     {
         id: 'prize-5',
         name: '参与奖',
         count: 20,
-        color: '#8888ff'
+        color: '#8888ff',
+        group: 1
+    },
+    {
+        id: 'prize-6',
+        name: '备用',
+        count: 10,
+        color: '#8888ff',
+        group: 2
     }
 ];
 
